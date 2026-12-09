@@ -23,6 +23,7 @@
     },
 
     "require-dev": {
+        "composer-runtime-api": "*",
         "mink/driver-testsuite": "dev-master",
         "phpstan/phpstan": "^1.10",
         "phpstan/phpstan-phpunit": "^1.3",

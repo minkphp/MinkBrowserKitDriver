@@ -23,6 +23,7 @@ use Symfony\Component\DomCrawler\Field\FormField;
 use Symfony\Component\DomCrawler\Field\InputFormField;
 use Symfony\Component\DomCrawler\Form;
 use Symfony\Component\HttpKernel\HttpKernelBrowser;
+use UnexpectedValueException;
 
 /**
  * Symfony BrowserKit driver.
@@ -806,13 +807,51 @@ class BrowserKitDriver extends CoreDriver
             $isIgnoredField = $field instanceof InputFormField &&
                 in_array($nodeReflection->getValue($field)->getAttribute('type'), array('submit', 'button', 'image'), true);
 
-            if (!$isIgnoredField) {
-                $targetField = $to[$name];
-
-                \assert($targetField instanceof FormField);
-
-                $valueReflection->setValue($targetField, $valueReflection->getValue($field));
+            if ($isIgnoredField) {
+                continue;
             }
+
+            $targetField = $to[$name];
+            \assert($targetField instanceof FormField);
+            $newValue = $field->getValue();
+
+            if ($targetField->getValue() === $newValue) {
+                // Nothing to merge for this field
+                continue;
+            }
+
+            if ($field instanceof ChoiceFormField) {
+                assert(get_class($targetField) === ChoiceFormField::class);
+                if ($newValue === null && $field->getType() === 'checkbox') {
+                    // If the user called `untick()` or `setValue(false)` on a checkbox, symfony/dom-crawler will have
+                    // populated the internal value as `null`.
+                    // However, ChoiceFormField throws if you try to set `null` as a value - cast back to `false` to mirror
+                    // the correct internal state.
+                    $newValue = false;
+                }
+                $targetField->setValue($newValue);
+                continue;
+            }
+
+            if ($field instanceof FileFormField) {
+                assert(get_class($targetField) === FileFormField::class);
+                // FileFormField has a complex internal state that cannot be directly set externally. Its `setValue`
+                // expects a string filename (or null) which it may then copy to a temporary file before populating a
+                // $_FILES style array structure, and scheduling cleanup of the temporary file.
+                // The only safe way to copy the exact value that has already been set is to modify the `value` property
+                // directly - even though this is a brittle coupling to the internal state of symfony/dom-crawler.
+                $valueReflection->setValue($targetField, $valueReflection->getValue($field));
+                continue;
+            }
+
+            if (is_array($newValue)) {
+                // FormField::getValue() is typed as returning string|array|null, but FormField::setValue() only takes
+                // string|null. In current versions of symfony/dom-crawler, ChoiceFormField and FileFormField are the
+                // only children that can *actually* return an array value and they are handled above.
+                throw new UnexpectedValueException('Cannot set an array value for '.get_class($targetField));
+            }
+
+            $targetField->setValue($newValue);
         }
     }
 

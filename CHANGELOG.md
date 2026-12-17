@@ -1,3 +1,10 @@
+2.3.1 / 2026-12-17
+==================
+
+Bug fixes:
+
+* Fix the submission of forms with `<select>` fields with disabled options
+
 2.3.0 / 2025-11-22
 ==================
 
